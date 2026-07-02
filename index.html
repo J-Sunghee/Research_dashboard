@@ -903,9 +903,18 @@
     }
 
     function rowsToRecords(rows) {
-      const headerIndex = rows.findIndex(row => row.some(cell => String(cell).trim() === "No"));
+      const headerIndex = rows.findIndex(row => {
+        const normalized = row.map(normalizeHeader);
+        return normalized.includes("No") && (
+          normalized.includes("저자") ||
+          normalized.includes("연도") ||
+          normalized.includes("제목") ||
+          normalized.includes("과제명") ||
+          normalized.includes("수상명")
+        );
+      });
       if (headerIndex < 0) return [];
-      const headers = rows[headerIndex].map(value => String(value).trim());
+      const headers = rows[headerIndex].map(normalizeHeader);
       return rows.slice(headerIndex + 1).map(row => {
         const record = {};
         headers.forEach((header, idx) => {
@@ -915,13 +924,29 @@
       }).filter(record => String(record.No || "").trim() !== "");
     }
 
+    function normalizeHeader(value) {
+      const text = String(value ?? "").trim();
+      if (text === "No" || /\bNo$/.test(text)) return "No";
+      return text;
+    }
+
     function yearFromRecord(record) {
       const raw = [record["연도"], record["연월"], record["기간"]].filter(Boolean).join(" ");
       const match = String(raw).match(/(19\d{2}|20\d{2})/);
       return match ? Number(match[1]) : null;
     }
 
+    function recordMentionsYear(record, targetYear) {
+      const directYear = yearFromRecord(record);
+      if (directYear === targetYear) return true;
+      const citation = record["전체인용(원문)"] || record["전체인용"] || "";
+      return new RegExp(`\\(?${targetYear}\\)?`).test(String(citation));
+    }
+
     function apaFromRecord(sheetName, record) {
+      const existingCitation = record["전체인용(원문)"] || record["전체인용"];
+      if (existingCitation && String(existingCitation).trim()) return String(existingCitation).trim();
+
       const year = yearFromRecord(record) || "";
       const authors = cleanAuthors(record["저자"] || "진성희");
       const title = record[SHEET_RULES[sheetName]?.title] || "";
@@ -1011,7 +1036,7 @@
           if (AI_PATTERN.test(text)) ai++;
 
           const year = yearFromRecord(record);
-          if (year === 2026 && RESEARCH_SHEETS.includes(sheetName)) {
+          if (recordMentionsYear(record, 2026) && RESEARCH_SHEETS.includes(sheetName)) {
             works2026.push({ sheet: sheetName, citation: apaFromRecord(sheetName, record) });
           }
 
